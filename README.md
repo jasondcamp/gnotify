@@ -11,7 +11,8 @@ macOS menubar app that watches GitHub and tells you when a pull request needs yo
 - Each row shows its count of unresolved review comment threads at the right.
   Draft PRs that request your review are listed too, marked Draft.
 - To Review rows say "Copilot reviewing" / "Copilot reviewed" when Copilot is
-  on someone else's PR. That is shown in the list only, never notified.
+  on someone else's PR, and "Copilot: 3 unresolved" while threads it opened
+  are still unresolved. That is shown in the list only, never notified.
 - **Approval alerts** when a PR you opened in the org gets an approving review.
 - **Copilot alerts** when Copilot code review finishes on a PR you opened. The
   My PRs tab also shows "Copilot reviewing" / "Copilot reviewed".
@@ -61,8 +62,13 @@ org:<org> is:pr is:open ((author:@me) OR (-author:@me (review-requested:<user> O
 
 and the same request returns each PR's requested reviewers and every
 reviewer's latest review, so there are no follow-up calls per PR. GraphQL has
-its own 5,000 points/hour budget; a poll costs 1. The remaining budget shows
-in the popover footer.
+its own 5,000 points/hour budget; a poll costs a few points. The remaining
+budget shows in the popover footer.
+
+Counting Copilot's unresolved threads needs to know who started each thread,
+which would multiply the cost of every poll if asked for every PR. So it is a
+second, small request, sent only for PRs that Copilot reviewed, that have
+unresolved threads, and that changed since they were last counted.
 
 Review-request chips show only the targets a PR names directly, because
 `review-requested:<user>` also matches requests sent to a team the user

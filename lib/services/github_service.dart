@@ -110,7 +110,9 @@ class PollResult {
 
 /// GitHub client. Polling is one GraphQL search per tick, which keeps the
 /// app well clear of the REST search limits and GitHub's secondary
-/// (burst) limits. REST is only used for the token's own identity.
+/// (burst) limits. A second, small request runs only when a PR that Copilot
+/// reviewed has changed and has unresolved threads. REST is only used for
+/// the token's own identity.
 class GitHubService {
   static const _restBase = 'https://api.github.com';
   static const _graphql = 'https://api.github.com/graphql';
@@ -125,6 +127,12 @@ class GitHubService {
   String? get lastPartialWarning => _lastPartialWarning;
   String? _lastPartialWarning;
   String? _lastPartialSignature;
+
+  /// Copilot's unresolved thread count per PR id, with the PR state it was
+  /// counted at. Asking who started each thread costs about 1 point per PR,
+  /// against 3 for the whole poll, so it is only asked again when the PR's
+  /// state key changes.
+  final Map<int, ({String key, int count})> _copilotThreadCache = {};
 
   Map<String, String> get _headers => {
         'Accept': 'application/vnd.github+json',
@@ -166,7 +174,7 @@ query($q: String!, $after: String) {
     nodes {
       __typename
       ... on PullRequest {
-        databaseId number title url isDraft createdAt updatedAt
+        id databaseId number title url isDraft createdAt updatedAt
         author { login avatarUrl }
         repository { nameWithOwner }
         reviewRequests(first: 30) { nodes { requestedReviewer {
@@ -228,6 +236,46 @@ query($q: String!, $after: String) {
       _lastPartialWarning ??= 'Token cannot read $dropped PR(s) the search found. Check its repository access.';
     }
 
+    // Which PRs need their threads attributed: Copilot has reviewed and
+    // something is unresolved. Everything else is zero without asking.
+    final stale = <String, int>{};
+    final keys = <int, String>{};
+    for (final n in nodes) {
+      final id = n['databaseId'] as int;
+      final threads = ((n['reviewThreads'] as Map<String, dynamic>?)?['nodes'] as List?) ?? const [];
+      final unresolved = threads.whereType<Map<String, dynamic>>().where((t) => t['isResolved'] != true).length;
+      final reviews = _normalizeReviews(((n['latestReviews'] as Map<String, dynamic>?)?['nodes'] as List?) ?? const []);
+      if (unresolved == 0 || copilotReviewIds(reviews).isEmpty || n['id'] is! String) continue;
+      final key = '${n['updatedAt']}/${threads.length}/$unresolved';
+      keys[id] = key;
+      if (_copilotThreadCache[id]?.key != key) stale[n['id'] as String] = id;
+    }
+    _copilotThreadCache.removeWhere((id, _) => !keys.containsKey(id));
+    if (stale.isNotEmpty) {
+      try {
+        final ids = stale.keys.take(100).toList();
+        final data = await _graphqlRequest(_threadsDocument, {'ids': ids}, root: 'nodes', notePartial: false);
+        requests++;
+        final rl = data['rateLimit'] as Map<String, dynamic>?;
+        if (rl != null) {
+          rate = RateLimitInfo(
+            limit: rl['limit'] as int? ?? 0,
+            remaining: rl['remaining'] as int? ?? 0,
+            cost: (rate?.cost ?? 0) + (rl['cost'] as int? ?? 0),
+            resetAt: DateTime.tryParse(rl['resetAt'] as String? ?? ''),
+          );
+        }
+        for (final n in ((data['nodes'] as List?) ?? const []).whereType<Map<String, dynamic>>()) {
+          final id = n['databaseId'];
+          if (id is! int || !keys.containsKey(id)) continue;
+          _copilotThreadCache[id] = (key: keys[id]!, count: copilotUnresolvedThreads(n['reviewThreads']));
+        }
+      } on GitHubException catch (e) {
+        if (e.rateLimited) rethrow;
+        AppLog.instance.warn('Copilot thread count failed (${e.statusCode}): ${e.message}; counts left as they were');
+      }
+    }
+
     final me = viewer.toLowerCase();
     final toReview = <PullRequest>[];
     final mine = <OwnPullRequest>[];
@@ -237,9 +285,10 @@ query($q: String!, $after: String) {
       );
       final reviews = _normalizeReviews(((n['latestReviews'] as Map<String, dynamic>?)?['nodes'] as List?) ?? const []);
       final author = ((n['author'] as Map<String, dynamic>?)?['login'] as String? ?? '').toLowerCase();
+      final copilotUnresolved = _copilotThreadCache[n['databaseId']]?.count ?? 0;
       if (author == me) {
         mine.add(OwnPullRequest.derive(
-          pr: PullRequest.fromGraphNode(n),
+          pr: PullRequest.fromGraphNode(n, copilotUnresolved: copilotUnresolved),
           latestDecisions: latestDecisions(reviews),
           pendingReviewers: {...reviewers.users, ...reviewers.teams},
           copilotReviewIds: copilotReviewIds(reviews),
@@ -252,12 +301,39 @@ query($q: String!, $after: String) {
             pendingReviewers: reviewers.users,
             hasReview: copilotReviewIds(reviews).isNotEmpty,
           ),
+          copilotUnresolved: copilotUnresolved,
         ));
       }
     }
     toReview.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     mine.sort((a, b) => b.pr.updatedAt.compareTo(a.pr.updatedAt));
     return PollResult(viewer: viewer, toReview: toReview, mine: mine, rateLimit: rate, requests: requests);
+  }
+
+  static const _threadsDocument = r'''
+query($ids: [ID!]!) {
+  rateLimit { cost remaining limit resetAt }
+  nodes(ids: $ids) {
+    ... on PullRequest {
+      databaseId
+      reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
+    }
+  }
+}
+''';
+
+  /// Unresolved threads whose first comment is Copilot's, from a GraphQL
+  /// `reviewThreads { nodes { isResolved comments { nodes { author } } } }`.
+  static int copilotUnresolvedThreads(dynamic threads) {
+    final nodes = (threads as Map<String, dynamic>?)?['nodes'] as List? ?? const [];
+    var count = 0;
+    for (final t in nodes.whereType<Map<String, dynamic>>()) {
+      if (t['isResolved'] == true) continue;
+      final first = ((t['comments'] as Map<String, dynamic>?)?['nodes'] as List?)?.firstOrNull;
+      final login = ((first as Map<String, dynamic>?)?['author'] as Map<String, dynamic>?)?['login'] as String? ?? '';
+      if (isCopilot(login)) count++;
+    }
+    return count;
   }
 
   /// Confirms the token can search PRs inside [org] through the same path the
@@ -313,7 +389,15 @@ query($q: String!, $after: String) {
 
   // ---------------------------------------------------------------- transport
 
-  Future<Map<String, dynamic>> _graphqlRequest(String document, Map<String, dynamic> variables) async {
+  /// [root] is the field that must be present for the response to be usable.
+  /// [notePartial] is off for follow-up requests so they neither set nor
+  /// clear the footer warning the main poll request produced.
+  Future<Map<String, dynamic>> _graphqlRequest(
+    String document,
+    Map<String, dynamic> variables, {
+    String root = 'search',
+    bool notePartial = true,
+  }) async {
     final response = await http.post(
       Uri.parse(_graphql),
       headers: {..._headers, 'Content-Type': 'application/json'},
@@ -328,12 +412,12 @@ query($q: String!, $after: String) {
       final types = errors.map((e) => e['type']).whereType<String>().toSet();
       final message = errors.map((e) => e['message']).whereType<String>().join('; ');
       final rateLimited = types.contains('RATE_LIMITED');
-      if (data == null || data['search'] == null || rateLimited) {
+      if (data == null || data[root] == null || rateLimited) {
         final status = rateLimited || types.contains('FORBIDDEN') || types.contains('INSUFFICIENT_SCOPES') ? 403 : 422;
         throw GitHubException(status, message, rateLimited: rateLimited, retryAfter: _retryAfter(response.headers));
       }
-      _notePartialErrors(errors);
-    } else {
+      if (notePartial) _notePartialErrors(errors);
+    } else if (notePartial) {
       _lastPartialWarning = null;
       _lastPartialSignature = null;
     }

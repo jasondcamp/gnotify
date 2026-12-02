@@ -145,6 +145,28 @@ void main() {
     );
   });
 
+  test('copilotUnresolvedThreads counts only open threads Copilot started', () {
+    Map<String, dynamic> thread(String login, {required bool resolved}) => {
+          'isResolved': resolved,
+          'comments': {
+            'nodes': [
+              {'author': {'login': login}},
+            ]
+          },
+        };
+    final threads = {
+      'nodes': [
+        thread('copilot-pull-request-reviewer', resolved: false),
+        thread('copilot-pull-request-reviewer', resolved: true),
+        thread('octocat', resolved: false),
+        thread('Copilot', resolved: false),
+        {'isResolved': false, 'comments': {'nodes': []}},
+      ]
+    };
+    expect(GitHubService.copilotUnresolvedThreads(threads), 2);
+    expect(GitHubService.copilotUnresolvedThreads(null), 0);
+  });
+
   test('pruneSeen forgets an id only after it has been missing for the threshold', () {
     final missing = <int, int>{};
     var seen = {1, 2, 3};

@@ -21,6 +21,10 @@ class PullRequest {
   /// other people's PRs; your own carry it on [OwnPullRequest].
   final CopilotStatus copilot;
 
+  /// Unresolved review threads that Copilot started. Zero when Copilot has
+  /// not reviewed, or when the follow-up request that counts them failed.
+  final int copilotUnresolved;
+
   const PullRequest({
     required this.id,
     required this.number,
@@ -35,6 +39,7 @@ class PullRequest {
     required this.requestedFrom,
     this.unresolvedThreads = 0,
     this.copilot = CopilotStatus.none,
+    this.copilotUnresolved = 0,
   });
 
   /// Parses an item from the GitHub search API (`/search/issues`).
@@ -62,6 +67,7 @@ class PullRequest {
     Map<String, dynamic> n, {
     Set<String> requestedFrom = const {},
     CopilotStatus copilot = CopilotStatus.none,
+    int copilotUnresolved = 0,
   }) {
     final author = n['author'] as Map<String, dynamic>?;
     return PullRequest(
@@ -78,6 +84,7 @@ class PullRequest {
       requestedFrom: requestedFrom,
       unresolvedThreads: _unresolved(n['reviewThreads']),
       copilot: copilot,
+      copilotUnresolved: copilotUnresolved,
     );
   }
 
@@ -101,6 +108,7 @@ class PullRequest {
         requestedFrom: {...requestedFrom, ...other.requestedFrom},
         unresolvedThreads: unresolvedThreads,
         copilot: copilot,
+        copilotUnresolved: copilotUnresolved,
       );
 
   PullRequest withRequestedFrom(Set<String> targets) => PullRequest(
@@ -117,6 +125,7 @@ class PullRequest {
         requestedFrom: targets,
         unresolvedThreads: unresolvedThreads,
         copilot: copilot,
+        copilotUnresolved: copilotUnresolved,
       );
 
   String get repoName => repoFullName.contains('/') ? repoFullName.split('/').last : repoFullName;
