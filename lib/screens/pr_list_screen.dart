@@ -446,7 +446,18 @@ class _PrRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    Expanded(
+                      child: Text(
+                        switch (pr.copilot) {
+                          CopilotStatus.reviewing => 'Copilot reviewing',
+                          CopilotStatus.reviewed => 'Copilot reviewed',
+                          CopilotStatus.none => '',
+                        },
+                        style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF6B7280)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     _UnresolvedCount(pr.unresolvedThreads),
                   ],
                 ),

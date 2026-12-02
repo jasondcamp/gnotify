@@ -245,7 +245,14 @@ query($q: String!, $after: String) {
           copilotReviewIds: copilotReviewIds(reviews),
         ));
       } else {
-        toReview.add(PullRequest.fromGraphNode(n, requestedFrom: reviewers.resolve(targets)));
+        toReview.add(PullRequest.fromGraphNode(
+          n,
+          requestedFrom: reviewers.resolve(targets),
+          copilot: CopilotStatus.of(
+            pendingReviewers: reviewers.users,
+            hasReview: copilotReviewIds(reviews).isNotEmpty,
+          ),
+        ));
       }
     }
     toReview.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));

@@ -136,6 +136,15 @@ void main() {
     expect(pr.unresolvedThreads, 2);
   });
 
+  test('CopilotStatus.of prefers a pending request over a finished review', () {
+    expect(CopilotStatus.of(pendingReviewers: {'octocat'}, hasReview: false), CopilotStatus.none);
+    expect(CopilotStatus.of(pendingReviewers: {'octocat'}, hasReview: true), CopilotStatus.reviewed);
+    expect(
+      CopilotStatus.of(pendingReviewers: {'copilot-pull-request-reviewer'}, hasReview: true),
+      CopilotStatus.reviewing,
+    );
+  });
+
   test('pruneSeen forgets an id only after it has been missing for the threshold', () {
     final missing = <int, int>{};
     var seen = {1, 2, 3};

@@ -10,6 +10,8 @@ macOS menubar app that watches GitHub and tells you when a pull request needs yo
   Changes requested / Awaiting review / Draft and who said or was asked what.
 - Each row shows its count of unresolved review comment threads at the right.
   Draft PRs that request your review are listed too, marked Draft.
+- To Review rows say "Copilot reviewing" / "Copilot reviewed" when Copilot is
+  on someone else's PR. That is shown in the list only, never notified.
 - **Approval alerts** when a PR you opened in the org gets an approving review.
 - **Copilot alerts** when Copilot code review finishes on a PR you opened. The
   My PRs tab also shows "Copilot reviewing" / "Copilot reviewed".

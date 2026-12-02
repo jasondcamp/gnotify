@@ -1,14 +1,16 @@
 # Status
-_Last updated: 2026-11-04, drafts styled as provisional; app at 1.0.12_
+_Last updated: 2026-12-02, Copilot status on To Review rows; app at 1.0.12_
 
 ## Current state
-- Released: v1.0.9, notarized DMG + zip on GitHub Releases. Site live at
+- Released: v1.0.12, notarized DMG + zip on GitHub Releases. Site live at
   https://gnotify.dev (Pages from `main` `/docs`, custom domain, HTTPS enforced).
 - Polling: one GraphQL `ISSUE_ADVANCED` request per tick covers both tabs with
   requested reviewers and latest reviews; cost 1–2 of a 5,000/hour budget.
   Rate-limit backoff (60 s doubling to 15 min), 10 s debounce on popover opens.
 - Each PR row shows its unresolved review-thread count (right-aligned, with a
   comment icon), taken from `reviewThreads` in the same poll request.
+- To Review rows show "Copilot reviewing" / "Copilot reviewed" for other
+  people's PRs, from the same poll request. Unreleased: on a branch after 1.0.12.
 - Announced PRs survive blank search results (forgotten after 5 consecutive
   misses). Copilot announced once per PR. Persisted ids are at scheme 3.
 - Token lives in the macOS Keychain (`KeychainStore` in AppDelegate), other
@@ -19,6 +21,8 @@ _Last updated: 2026-11-04, drafts styled as provisional; app at 1.0.12_
   say so (1.0.9).
 
 ## Recent decisions
+- Copilot on someone else's PR is shown in the list only, never notified:
+  it is context for the reviewer, not something to act on.
 - To Review includes draft PRs (marked Draft): the org requests reviews on
   drafts, and excluding them hid real requests.
 - Draft rows use a dashed outline, washed background and grey title on both
