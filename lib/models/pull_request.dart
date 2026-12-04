@@ -17,6 +17,14 @@ class PullRequest {
   /// counted; they have no resolved state.
   final int unresolvedThreads;
 
+  /// Whether Copilot is reviewing or has reviewed this PR. Only filled in for
+  /// other people's PRs; your own carry it on [OwnPullRequest].
+  final CopilotStatus copilot;
+
+  /// Unresolved review threads that Copilot started. Zero when Copilot has
+  /// not reviewed, or when the follow-up request that counts them failed.
+  final int copilotUnresolved;
+
   const PullRequest({
     required this.id,
     required this.number,
@@ -30,6 +38,8 @@ class PullRequest {
     required this.updatedAt,
     required this.requestedFrom,
     this.unresolvedThreads = 0,
+    this.copilot = CopilotStatus.none,
+    this.copilotUnresolved = 0,
   });
 
   /// Parses an item from the GitHub search API (`/search/issues`).
@@ -53,7 +63,12 @@ class PullRequest {
   }
 
   /// Parses a `PullRequest` node from the GraphQL search used for polling.
-  factory PullRequest.fromGraphNode(Map<String, dynamic> n, {Set<String> requestedFrom = const {}}) {
+  factory PullRequest.fromGraphNode(
+    Map<String, dynamic> n, {
+    Set<String> requestedFrom = const {},
+    CopilotStatus copilot = CopilotStatus.none,
+    int copilotUnresolved = 0,
+  }) {
     final author = n['author'] as Map<String, dynamic>?;
     return PullRequest(
       id: n['databaseId'] as int,
@@ -68,6 +83,8 @@ class PullRequest {
       updatedAt: DateTime.tryParse(n['updatedAt'] as String? ?? '') ?? DateTime.now(),
       requestedFrom: requestedFrom,
       unresolvedThreads: _unresolved(n['reviewThreads']),
+      copilot: copilot,
+      copilotUnresolved: copilotUnresolved,
     );
   }
 
@@ -90,6 +107,8 @@ class PullRequest {
         updatedAt: updatedAt,
         requestedFrom: {...requestedFrom, ...other.requestedFrom},
         unresolvedThreads: unresolvedThreads,
+        copilot: copilot,
+        copilotUnresolved: copilotUnresolved,
       );
 
   PullRequest withRequestedFrom(Set<String> targets) => PullRequest(
@@ -105,6 +124,8 @@ class PullRequest {
         updatedAt: updatedAt,
         requestedFrom: targets,
         unresolvedThreads: unresolvedThreads,
+        copilot: copilot,
+        copilotUnresolved: copilotUnresolved,
       );
 
   String get repoName => repoFullName.contains('/') ? repoFullName.split('/').last : repoFullName;
@@ -112,7 +133,18 @@ class PullRequest {
 
 enum ReviewState { draft, awaiting, approved, changesRequested }
 
-enum CopilotStatus { none, reviewing, reviewed }
+enum CopilotStatus {
+  none,
+  reviewing,
+  reviewed;
+
+  /// A pending request to Copilot wins over an earlier finished review: it
+  /// re-reviews on every push.
+  static CopilotStatus of({required Iterable<String> pendingReviewers, required bool hasReview}) {
+    if (pendingReviewers.any((r) => r.toLowerCase().contains('copilot'))) return CopilotStatus.reviewing;
+    return hasReview ? CopilotStatus.reviewed : CopilotStatus.none;
+  }
+}
 
 /// One of the user's own PRs with its current review situation.
 class OwnPullRequest {
@@ -148,13 +180,8 @@ class OwnPullRequest {
     required Set<String> pendingReviewers,
     Set<int> copilotReviewIds = const {},
   }) {
-    final copilotPending = pendingReviewers.any((r) => r.toLowerCase().contains('copilot'));
     final humans = pendingReviewers.where((r) => !r.toLowerCase().contains('copilot')).toSet();
-    final copilot = copilotPending
-        ? CopilotStatus.reviewing
-        : copilotReviewIds.isNotEmpty
-            ? CopilotStatus.reviewed
-            : CopilotStatus.none;
+    final copilot = CopilotStatus.of(pendingReviewers: pendingReviewers, hasReview: copilotReviewIds.isNotEmpty);
     final approvers = [
       for (final e in latestDecisions.entries)
         if (e.value == 'APPROVED') e.key,

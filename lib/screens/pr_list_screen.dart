@@ -350,6 +350,18 @@ String _relative(DateTime t) {
   return '${d.inDays}d ago';
 }
 
+/// "Copilot reviewed", or "Copilot: 3 unresolved" once it has left threads
+/// nobody has resolved. Empty when Copilot is not on the PR.
+String _copilotLabel(CopilotStatus status, int unresolved) {
+  if (status == CopilotStatus.none) return '';
+  if (unresolved > 0) {
+    return status == CopilotStatus.reviewing
+        ? 'Copilot reviewing · $unresolved unresolved'
+        : 'Copilot: $unresolved unresolved';
+  }
+  return status == CopilotStatus.reviewing ? 'Copilot reviewing' : 'Copilot reviewed';
+}
+
 class _PrRow extends StatelessWidget {
   final PullRequest pr;
   final VoidCallback onTap;
@@ -446,7 +458,17 @@ class _PrRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    Expanded(
+                      child: Text(
+                        _copilotLabel(pr.copilot, pr.copilotUnresolved),
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: pr.copilotUnresolved > 0 ? const Color(0xFFB45309) : const Color(0xFF6B7280),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     _UnresolvedCount(pr.unresolvedThreads),
                   ],
                 ),
@@ -606,11 +628,7 @@ class _OwnPrRow extends StatelessWidget {
           ? (own.copilot == CopilotStatus.none ? 'no reviewers requested' : '')
           : 'asked ${own.pendingReviewers.map((r) => r.contains('/') ? r.split('/').last : r).join(', ')}',
     };
-    final copilot = switch (own.copilot) {
-      CopilotStatus.reviewing => 'Copilot reviewing',
-      CopilotStatus.reviewed => 'Copilot reviewed',
-      CopilotStatus.none => '',
-    };
+    final copilot = _copilotLabel(own.copilot, pr.copilotUnresolved);
     final detail = [base, copilot].where((t) => t.isNotEmpty).join(' · ');
 
     return _Card(

@@ -1,14 +1,19 @@
 # Status
-_Last updated: 2026-11-04, drafts styled as provisional; app at 1.0.12_
+_Last updated: 2026-12-02, Copilot status and unresolved Copilot threads on rows; app at 1.0.12_
 
 ## Current state
-- Released: v1.0.9, notarized DMG + zip on GitHub Releases. Site live at
+- Released: v1.0.12, notarized DMG + zip on GitHub Releases. Site live at
   https://gnotify.dev (Pages from `main` `/docs`, custom domain, HTTPS enforced).
 - Polling: one GraphQL `ISSUE_ADVANCED` request per tick covers both tabs with
-  requested reviewers and latest reviews; cost 1–2 of a 5,000/hour budget.
+  requested reviewers and latest reviews; cost 3 of a 5,000/hour budget (dry-run
+  measured), plus about 1 per PR on the occasional thread follow-up below.
   Rate-limit backoff (60 s doubling to 15 min), 10 s debounce on popover opens.
 - Each PR row shows its unresolved review-thread count (right-aligned, with a
   comment icon), taken from `reviewThreads` in the same poll request.
+- To Review rows show "Copilot reviewing" / "Copilot reviewed" for other
+  people's PRs, from the same poll request. Both tabs show "Copilot: N
+  unresolved" for open threads Copilot started; that count comes from a
+  follow-up request, cached per PR. Unreleased: on a branch after 1.0.12.
 - Announced PRs survive blank search results (forgotten after 5 consecutive
   misses). Copilot announced once per PR. Persisted ids are at scheme 3.
 - Token lives in the macOS Keychain (`KeychainStore` in AppDelegate), other
@@ -19,6 +24,12 @@ _Last updated: 2026-11-04, drafts styled as provisional; app at 1.0.12_
   say so (1.0.9).
 
 ## Recent decisions
+- Copilot on someone else's PR is shown in the list only, never notified:
+  it is context for the reviewer, not something to act on.
+- Copilot's unresolved threads are counted in a second request, only for PRs
+  Copilot reviewed that have unresolved threads and changed since last counted:
+  asking for thread authors in the main search took a poll from 3 points to
+  103, more than the hourly budget at 60 s polling.
 - To Review includes draft PRs (marked Draft): the org requests reviews on
   drafts, and excluding them hid real requests.
 - Draft rows use a dashed outline, washed background and grey title on both
@@ -43,6 +54,9 @@ _Last updated: 2026-11-04, drafts styled as provisional; app at 1.0.12_
   reports a lower bound.
 - Debug builds are ad hoc signed, so each rebuild triggers a Keychain access
   prompt; release builds (Developer ID) do not.
+- The Copilot thread follow-up has only been tested against fixtures and a
+  cost dry run, not against a PR with real Copilot threads. It covers at most
+  100 changed PRs per poll and the first 100 threads of each.
 - Copilot detection (`login contains "copilot"`) not yet confirmed against a
   live Copilot review in the work org.
 - Footer says "All rights reserved" while the repo is MIT; user is fine with it.
