@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:gnotify/models/pull_request.dart';
 import 'package:gnotify/services/github_service.dart';
 import 'package:gnotify/services/watcher_service.dart';
@@ -165,6 +169,15 @@ void main() {
     };
     expect(GitHubService.copilotUnresolvedThreads(threads), 2);
     expect(GitHubService.copilotUnresolvedThreads(null), 0);
+  });
+
+  test('a request that never answers times out instead of hanging the poll', () async {
+    final never = Completer<http.Response>();
+    final github = GitHubService(
+      client: MockClient((_) => never.future),
+      timeout: const Duration(milliseconds: 50),
+    );
+    await expectLater(github.poll(org: 'acme', targets: ['me']), throwsA(isA<TimeoutException>()));
   });
 
   test('pruneSeen forgets an id only after it has been missing for the threshold', () {

@@ -196,6 +196,11 @@ class WatcherService extends ChangeNotifier {
       await _announceApprovals(_myPullRequests, notify: settings.notifyApprovals);
     } on GitHubException catch (e) {
       _handleGitHubError(e, settings.org);
+    } on TimeoutException {
+      _error = 'GitHub did not answer, will retry';
+      _errorDetail = null;
+      _log.warn('poll timed out after ${github.timeout.inSeconds}s');
+      _pushTooltip('gnotify - offline');
     } catch (e) {
       _error = 'Network error';
       _errorDetail = '$e';

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/pull_request.dart';
@@ -118,6 +119,15 @@ class GitHubService {
   static const _graphql = 'https://api.github.com/graphql';
   static const _maxPages = 3;
 
+  /// Every request gives up after [timeout]. A connection that dies while
+  /// the Mac sleeps never completes or errors on its own, and a poll that
+  /// never returns blocks every later one.
+  GitHubService({http.Client? client, this.timeout = const Duration(seconds: 20)})
+      : _client = client ?? http.Client();
+
+  final http.Client _client;
+  final Duration timeout;
+
   String _token = '';
   set token(String value) => _token = value;
 
@@ -143,7 +153,7 @@ class GitHubService {
 
   /// Returns the user the current token belongs to.
   Future<GitHubUser> getAuthenticatedUser() async {
-    final response = await http.get(Uri.parse('$_restBase/user'), headers: _headers);
+    final response = await _client.get(Uri.parse('$_restBase/user'), headers: _headers).timeout(timeout);
     if (response.statusCode != 200) throw _restError(response);
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     return GitHubUser(login: json['login'] as String, name: json['name'] as String?);
@@ -398,11 +408,13 @@ query($ids: [ID!]!) {
     String root = 'search',
     bool notePartial = true,
   }) async {
-    final response = await http.post(
-      Uri.parse(_graphql),
-      headers: {..._headers, 'Content-Type': 'application/json'},
-      body: jsonEncode({'query': document, 'variables': variables}),
-    );
+    final response = await _client
+        .post(
+          Uri.parse(_graphql),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'query': document, 'variables': variables}),
+        )
+        .timeout(timeout);
     if (response.statusCode != 200) throw _restError(response);
 
     final body = jsonDecode(response.body) as Map<String, dynamic>;
