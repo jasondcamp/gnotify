@@ -1,5 +1,5 @@
 # Status
-_Last updated: 2026-12-02, Copilot status and unresolved Copilot threads on rows; app at 1.0.12_
+_Last updated: 2026-12-04, request timeout so a poll cannot hang; Copilot rows merged; app at 1.0.12_
 
 ## Current state
 - Released: v1.0.12, notarized DMG + zip on GitHub Releases. Site live at
@@ -8,12 +8,13 @@ _Last updated: 2026-12-02, Copilot status and unresolved Copilot threads on rows
   requested reviewers and latest reviews; cost 3 of a 5,000/hour budget (dry-run
   measured), plus about 1 per PR on the occasional thread follow-up below.
   Rate-limit backoff (60 s doubling to 15 min), 10 s debounce on popover opens.
+  Every request times out after 20 s (unreleased: on a branch after 1.0.12).
 - Each PR row shows its unresolved review-thread count (right-aligned, with a
   comment icon), taken from `reviewThreads` in the same poll request.
 - To Review rows show "Copilot reviewing" / "Copilot reviewed" for other
   people's PRs, from the same poll request. Both tabs show "Copilot: N
   unresolved" for open threads Copilot started; that count comes from a
-  follow-up request, cached per PR. Unreleased: on a branch after 1.0.12.
+  follow-up request, cached per PR. Unreleased: merged after 1.0.12.
 - Announced PRs survive blank search results (forgotten after 5 consecutive
   misses). Copilot announced once per PR. Persisted ids are at scheme 3.
 - Token lives in the macOS Keychain (`KeychainStore` in AppDelegate), other
@@ -24,6 +25,9 @@ _Last updated: 2026-12-02, Copilot status and unresolved Copilot threads on rows
   say so (1.0.9).
 
 ## Recent decisions
+- 20 s timeout on every GitHub request: a connection that died during sleep
+  never returned, the in-flight poll never finished, and the one-poll-at-a-time
+  guard then skipped every later poll until the app was restarted.
 - Copilot on someone else's PR is shown in the list only, never notified:
   it is context for the reviewer, not something to act on.
 - Copilot's unresolved threads are counted in a second request, only for PRs
@@ -64,5 +68,8 @@ _Last updated: 2026-12-02, Copilot status and unresolved Copilot threads on rows
   screenshot.
 
 ## Open threads
+- Confirm on the laptop that polling resumes after lid-close sleep with the
+  timeout in place; the fix is reasoned from the code and a unit test, the hang
+  itself was not reproduced.
 - Confirm the Members: Read footer warning clears on a token that has it.
 - Merged feature branches are still on origin and can be deleted.
